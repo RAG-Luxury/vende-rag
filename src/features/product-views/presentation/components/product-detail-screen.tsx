@@ -95,9 +95,14 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
   const itemizedPaid = (payments ?? []).reduce((total, payment) => total + payment.amount, 0);
   const { isPaid, paid, pending } = resolvePayment(product?.status ?? '', earning, itemizedPaid);
   const inPublicationProgress = isPublicationProgress(product?.statusCode ?? 0);
+  // En ventas la pill refleja el estado de venta (Apartado/Venta) que calcula el
+  // API en initial_status, igual que el app. El `status` crudo puede traer
+  // 'Cancelado' (venta cancelada interna) que el app nunca muestra.
   const pillStatus = inPublicationProgress
     ? resolvePublicationPillLabel(product?.statusCode ?? 0)
-    : (product?.status ?? '');
+    : isSale
+      ? product?.initialStatus || product?.status || ''
+      : (product?.status ?? '');
   const isPreaprobada = pillStatus.trim().toLowerCase() === 'preaprobado';
   const showDiscountButton =
     view === 'publicaciones' &&
@@ -200,7 +205,6 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                     <h2 className="text-2xl font-semibold text-neutral-900">{product.name}</h2>
                     <p className="text-sm text-neutral-400">
                       #{product.id}
-                      {isSale && product.initialStatus ? ` / ${product.initialStatus}` : ''}
                     </p>
                     {isSale && product.soldDate ? (
                       <p className="text-xs text-neutral-400">Fecha de venta: {product.soldDate}</p>
@@ -383,13 +387,13 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                         <div className="grid grid-cols-[4fr_3fr] items-center gap-x-8">
                           <dt className="text-sm text-neutral-500">Anticipo (30%)</dt>
                           <dd className="text-sm text-neutral-400">
-                            {currencyFormatter.format(pending * 0.3)}
+                            {currencyFormatter.format(earning * 0.3)}
                           </dd>
                         </div>
                         <div className="grid grid-cols-[4fr_3fr] items-center gap-x-8">
                           <dt className="text-sm text-neutral-500">Liquidación (70%)</dt>
                           <dd className="text-sm text-neutral-400">
-                            {currencyFormatter.format(pending * 0.7)}
+                            {currencyFormatter.format(earning * 0.7)}
                           </dd>
                         </div>
                       </>
@@ -455,11 +459,6 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                     <div className="flex w-[100%] items-center justify-between">
                       <p className="text-sm font-semibold tracking-wide text-neutral-400 uppercase">
                         #{product.id}
-                        {isSale && product.initialStatus ? (
-                          <span className="normal-case"> / {product.initialStatus}</span>
-                        ) : (
-                          ''
-                        )}
                       </p>
                       {pillStatus ? (
                         <span
@@ -687,13 +686,13 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                       <div className="mt-4 grid grid-cols-[2fr_1fr] items-center gap-x-8 text-sm">
                         <span className="text-neutral-500">Anticipo (30%)</span>
                         <span className="text-right text-neutral-400">
-                          {currencyFormatter.format(pending * 0.3)}
+                          {currencyFormatter.format(earning * 0.3)}
                         </span>
                       </div>
                       <div className="mt-2 grid grid-cols-[2fr_1fr] items-center gap-x-8 text-sm">
                         <span className="text-neutral-500">Liquidación (70%)</span>
                         <span className="text-right text-neutral-400">
-                          {currencyFormatter.format(pending * 0.7)}
+                          {currencyFormatter.format(earning * 0.7)}
                         </span>
                       </div>
                     </>
