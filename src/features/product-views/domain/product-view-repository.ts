@@ -9,6 +9,8 @@ export interface Product {
   discountAmount: number;
   finalPrice: number;
   earning: number;
+  /** Seller net sellado (costo_seller). Base contable del "Por pagar" en Ventas. */
+  costoSeller: number;
   status: string;
   statusCode: number;
   initialStatus: string;
@@ -64,6 +66,8 @@ export interface ProductDetail {
   discountPercent: number;
   negotiationPrice: number | null;
   earning: number;
+  /** Seller net sellado (costo_seller). Base contable del adeudo en Ventas. */
+  costoSeller: number;
   commission: number;
   images: readonly string[];
   hasPhotos: boolean;

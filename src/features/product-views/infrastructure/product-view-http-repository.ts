@@ -72,6 +72,7 @@ export const productViewHttpRepository = {
         discountAmount,
         finalPrice,
         earning: item.precio,
+        costoSeller: item.costo_seller ?? 0,
         status: item.Estado,
         statusCode: item.status ?? 0,
         initialStatus: item.initial_status ?? '',
@@ -138,6 +139,7 @@ export const productViewHttpRepository = {
       negotiationPrice:
         data.negotiation_price === undefined ? (data.rag ?? null) : data.negotiation_price,
       earning: data.precio,
+      costoSeller: data.costo_seller ?? 0,
       commission: salePrice - data.precio,
       images: (data.galeria ?? []).map(resolveImageUrl),
       hasPhotos: Boolean(data.fotos),
