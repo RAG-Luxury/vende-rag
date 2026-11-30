@@ -8,7 +8,11 @@ import { ConfirmDialog } from '@/src/shared/ui/confirm-dialog';
 import { useToast } from '@/src/shared/ui/toast';
 
 import { resolvePayment } from '@/src/features/product-views/domain/payment-status';
-import type { SellerPayment } from '@/src/features/product-views/domain/product-view-repository';
+import type {
+  DiscountType,
+  ProductDetail,
+  SellerPayment,
+} from '@/src/features/product-views/domain/product-view-repository';
 import {
   isPublicationApproved,
   isPublicationProgress,
@@ -26,8 +30,9 @@ import { useProductPrice } from '../hooks/use-product-price';
 import { useRemoveDiscount } from '../hooks/use-remove-discount';
 import { useRespondNegotiation } from '../hooks/use-respond-negotiation';
 import { useSellerPayments } from '../hooks/use-seller-payments';
-import type { DiscountType } from '@/src/features/product-views/domain/product-view-repository';
 import { ApplyDiscountModal } from './apply-discount-modal';
+import { CounterOfferModal } from './counter-offer-modal';
+import { formatNegotiationPrice, resolveNegotiationState } from './negotiation-state';
 import { ProductGallery } from './product-gallery';
 import { getStatusStyle } from './product-status';
 // Temporarily swapped for PublicationGenerationLoaderBar below — restore this
@@ -37,8 +42,6 @@ import { getStatusStyle } from './product-status';
 // bars back.
 // import { PublicationGenerationLoaderBar } from './publication-generation-loader-bar';
 import { PublicationTimeline } from './publication-timeline';
-
-const NEGOTIATION_STATE = 2;
 
 const currencyFormatter = new Intl.NumberFormat('es-MX', {
   style: 'currency',
@@ -64,12 +67,15 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
   const infoOpen = openSection === 'info';
   const detailOpen = openSection === 'detail';
   const [discountModalOpen, setDiscountModalOpen] = useState(false);
+  const [counterOfferModalOpen, setCounterOfferModalOpen] = useState(false);
 
   function toggleSection(section: 'info' | 'detail') {
     setOpenSection((current) => (current === section ? null : section));
   }
   const { data: product, isLoading, isError } = useProductDetail(productId);
-  const isNegotiation = product?.statusCode === NEGOTIATION_STATE;
+  const negotiation = resolveNegotiationState(product);
+  const isNegotiation = negotiation.kind !== 'inactive';
+  const isWaiting = negotiation.kind === 'waiting';
   const respondNegotiation = useRespondNegotiation();
   const discountAmount = isNegotiation ? 0 : (product?.discountAmount ?? 0);
   const finalPrice = isNegotiation ? 0 : (product?.finalPrice ?? 0);
@@ -78,20 +84,31 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
   // knows price and client, so it is kept for the negotiation what-if, where
   // there is no stored price to read yet.
   const { data: price } = useProductPrice(productId, product !== undefined && !isNegotiation);
-  const negotiationPrice = product?.negotiationPrice ?? 0;
+  const negotiationPrice = negotiation.price ?? 0;
   const { data: commission } = useCommission(
     negotiationPrice,
     product?.clientId ?? 0,
-    product !== undefined && isNegotiation && negotiationPrice > 0,
+    product !== undefined && negotiation.canAccept,
   );
   const { data: payments } = useSellerPayments(productId, isSale);
 
-  const commissionAmount =
-    (isNegotiation ? commission?.amount : price?.commissionAmount) ?? product?.commission ?? 0;
-  const earning =
-    (isNegotiation
-      ? (commission?.sellerNet ?? product?.negotiationPrice)
-      : (price?.sellerPrice ?? product?.earning)) ?? 0;
+  const commissionAmount = price?.commissionAmount ?? product?.commission ?? 0;
+  const earning = price?.sellerPrice ?? product?.earning ?? 0;
+  const counterEarnings = product?.counterOfferEarnings ?? null;
+  const negotiationEarnings = isWaiting ? counterEarnings : (commission?.sellerNet ?? null);
+  const negotiationCommission =
+    isWaiting && counterEarnings !== null && negotiation.price !== null
+      ? negotiation.price - counterEarnings
+      : (commission?.amount ?? null);
+  const displayedCommission = isNegotiation
+    ? formatNegotiationPrice(negotiationCommission)
+    : currencyFormatter.format(commissionAmount);
+  const displayedEarning = isNegotiation
+    ? formatNegotiationPrice(negotiationEarnings)
+    : currencyFormatter.format(earning);
+  const displayedSalePrice = isNegotiation
+    ? formatNegotiationPrice(negotiation.price)
+    : currencyFormatter.format(product?.salePrice ?? 0);
   const itemizedPaid = (payments ?? []).reduce((total, payment) => total + payment.amount, 0);
   const { isPaid, paid, pending } = resolvePayment(product?.status ?? '', earning, itemizedPaid);
   const inPublicationProgress = isPublicationProgress(product?.statusCode ?? 0);
@@ -151,26 +168,82 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
   ) : null;
 
   function handleApprove() {
-    if (!product) return;
+    if (!negotiation.canAccept || respondNegotiation.isPending) return;
     respondNegotiation.mutate(
+      { productId, decision: { action: 'aprobar', comment: 'De acuerdo' } },
       {
-        productId,
-        decision: {
-          action: 'aprobar',
-          approvePrice: product.negotiationPrice,
-          comment: 'De acuerdo',
-        },
+        onSuccess: () => router.back(),
+        onError: () => showToast('No se pudo aceptar la oferta. Intenta de nuevo.', 'error'),
       },
-      { onSuccess: () => router.back() },
     );
   }
 
   function handleReject() {
+    if (negotiation.kind !== 'final' || respondNegotiation.isPending) return;
     respondNegotiation.mutate(
       { productId, decision: { action: 'rechazar', comment: 'El precio es muy bajo' } },
-      { onSuccess: () => router.back() },
+      {
+        onSuccess: () => router.back(),
+        onError: () => showToast('No se pudo rechazar la oferta. Intenta de nuevo.', 'error'),
+      },
     );
   }
+
+  function openCounterOffer() {
+    respondNegotiation.reset();
+    setCounterOfferModalOpen(true);
+  }
+
+  function closeCounterOffer() {
+    if (!respondNegotiation.isPending) setCounterOfferModalOpen(false);
+  }
+
+  function handleCounterOffer(counterPrice: number, counterReason: string) {
+    if (!negotiation.canCounter || respondNegotiation.isPending) return;
+    respondNegotiation.mutate(
+      { productId, decision: { action: 'contraproponer', counterPrice, counterReason } },
+      {
+        onSuccess: () => {
+          setCounterOfferModalOpen(false);
+          showToast('Contrapropuesta enviada');
+        },
+      },
+    );
+  }
+
+  const negotiationActions = isWaiting ? (
+    <p role="status" className="rounded-xl bg-amber-50 px-3 py-2.5 text-sm text-amber-800">
+      Estamos esperando la oferta final de RAG.
+    </p>
+  ) : negotiation.canAccept ? (
+    <div className="flex gap-4">
+      {negotiation.kind === 'final' || negotiation.canCounter ? (
+        <button
+          type="button"
+          onClick={negotiation.kind === 'final' ? handleReject : openCounterOffer}
+          disabled={respondNegotiation.isPending || counterOfferModalOpen}
+          className="flex-1 rounded-full bg-neutral-200 px-2 py-4 text-sm font-medium text-neutral-900 disabled:opacity-50"
+        >
+          {negotiation.kind === 'final' ? 'Rechazar' : 'Renegociar'}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        onClick={handleApprove}
+        disabled={respondNegotiation.isPending || counterOfferModalOpen}
+        className="bg-brand flex-1 rounded-full px-2 py-3 text-sm font-medium text-white disabled:opacity-50"
+      >
+        {negotiation.kind === 'final' ? 'Aceptar' : 'Aceptar negociación'}
+      </button>
+    </div>
+  ) : null;
+  const displayedPriceLabel = resolvePriceLabel({ kind: negotiation.kind, isSale, discountAmount });
+  const pricingTitle =
+    isWaiting || negotiation.kind === 'final'
+      ? 'Renegociación'
+      : isNegotiation
+        ? 'Negociación'
+        : 'Desglose de Precio';
 
   return (
     <div className="mx-auto flex min-h-full w-full max-w-md flex-1 flex-col md:max-w-none">
@@ -203,9 +276,7 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                 <div className="flex items-start justify-between gap-4 px-6 pt-6">
                   <div>
                     <h2 className="text-2xl font-semibold text-neutral-900">{product.name}</h2>
-                    <p className="text-sm text-neutral-400">
-                      #{product.id}
-                    </p>
+                    <p className="text-sm text-neutral-400">#{product.id}</p>
                     {isSale && product.soldDate ? (
                       <p className="text-xs text-neutral-400">Fecha de venta: {product.soldDate}</p>
                     ) : null}
@@ -293,8 +364,9 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                     </span>
                     <Icon
                       icon="ion:chevron-down-outline"
-                      className={`size-5 text-neutral-500 transition-transform ${infoOpen ? 'rotate-180' : ''
-                        }`}
+                      className={`size-5 text-neutral-500 transition-transform ${
+                        infoOpen ? 'rotate-180' : ''
+                      }`}
                     />
                   </button>
 
@@ -323,8 +395,9 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                       </span>
                       <Icon
                         icon="ion:chevron-down-outline"
-                        className={`size-5 text-neutral-500 transition-transform ${detailOpen ? 'rotate-180' : ''
-                          }`}
+                        className={`size-5 text-neutral-500 transition-transform ${
+                          detailOpen ? 'rotate-180' : ''
+                        }`}
                       />
                     </button>
                     {detailOpen ? (
@@ -335,9 +408,7 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
 
                 <section className="border-t border-neutral-200 px-6 py-5">
                   <div className="flex items-center justify-between">
-                    <h3 className="text-sm font-semibold text-neutral-900">
-                      {isNegotiation ? 'Negociación' : 'Desglose de Precio'}
-                    </h3>
+                    <h3 className="text-sm font-semibold text-neutral-900">{pricingTitle}</h3>
                     {showDiscountButton ? (
                       <button
                         type="button"
@@ -350,12 +421,7 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                     ) : null}
                   </div>
                   <dl className="mt-4 space-y-3">
-                    <PriceRow
-                      label={resolvePriceLabel({ isNegotiation, isSale, discountAmount })}
-                      value={currencyFormatter.format(
-                        isNegotiation ? product.negotiationPrice : product.salePrice,
-                      )}
-                    />
+                    <PriceRow label={displayedPriceLabel} value={displayedSalePrice} />
                     {discountAmount > 0 ? (
                       <>
                         <PriceRow
@@ -372,15 +438,13 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                       </>
                     ) : null}
                     <PriceRow
-                      negative
+                      negative={!isNegotiation || negotiationCommission !== null}
                       label="Comisión RAG"
-                      value={currencyFormatter.format(commissionAmount)}
+                      value={displayedCommission}
                     />
                     <div className="grid grid-cols-[4fr_3fr] items-center gap-x-8 pt-1">
                       <dt className="text-sm font-semibold text-neutral-900">Tu Ganancia</dt>
-                      <dd className="text-sm font-semibold text-neutral-900">
-                        {currencyFormatter.format(earning)}
-                      </dd>
+                      <dd className="text-sm font-semibold text-neutral-900">{displayedEarning}</dd>
                     </div>
                     {isSale && product.initialStatus === 'Apartado' && !isPaid ? (
                       <>
@@ -410,26 +474,8 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                   </dl>
                 </section>
 
-                {isNegotiation ? (
-                  <div className="flex gap-4 px-6 py-5">
-                    <button
-                      type="button"
-                      onClick={handleReject}
-                      disabled={respondNegotiation.isPending}
-                      className="flex-1 rounded-full bg-neutral-200 py-4 text-sm font-medium text-neutral-900 disabled:opacity-50"
-                    >
-                      Rechazar
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleApprove}
-                      disabled={respondNegotiation.isPending}
-                      className="bg-brand flex-1 rounded-full py-3 text-sm font-medium text-white disabled:opacity-50"
-                    >
-                      Aceptar
-                    </button>
-                  </div>
-                ) : null}
+                <NegotiationHistory product={product} kind={negotiation.kind} className="px-6" />
+                {negotiationActions ? <div className="px-6 py-5">{negotiationActions}</div> : null}
 
                 {isSale ? (
                   <section className="border-t border-neutral-200 px-6 py-5">
@@ -556,8 +602,9 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                           </span>
                           <Icon
                             icon="ion:chevron-down-outline"
-                            className={`size-5 text-neutral-500 transition-transform ${infoOpen ? 'rotate-180' : ''
-                              }`}
+                            className={`size-5 text-neutral-500 transition-transform ${
+                              infoOpen ? 'rotate-180' : ''
+                            }`}
                           />
                         </button>
                         {infoOpen ? (
@@ -613,8 +660,9 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                         </span>
                         <Icon
                           icon="ion:chevron-down-outline"
-                          className={`size-5 text-neutral-500 transition-transform ${detailOpen ? 'rotate-180' : ''
-                            }`}
+                          className={`size-5 text-neutral-500 transition-transform ${
+                            detailOpen ? 'rotate-180' : ''
+                          }`}
                         />
                       </button>
                       {detailOpen ? (
@@ -625,11 +673,9 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                 </div>
 
                 <div className="border-t border-neutral-200 pt-6">
-                  <h3 className="text-[14px] font-semibold text-neutral-900">
-                    {isNegotiation ? 'Negociación' : 'Desglose de Precio'}
-                  </h3>
+                  <h3 className="text-[14px] font-semibold text-neutral-900">{pricingTitle}</h3>
 
-                  <div className="mr-5 mt-4 flex justify-evenly">
+                  <div className="mt-4 mr-5 flex justify-evenly">
                     <div className="relative grid w-full max-w-[574px] grid-cols-[4fr_3fr] gap-x-8">
                       {showDiscountButton ? (
                         <button
@@ -645,12 +691,7 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                         </button>
                       ) : null}
                       <dl className="col-span-2 space-y-3">
-                        <PriceRow
-                          label={resolvePriceLabel({ isNegotiation, isSale, discountAmount })}
-                          value={currencyFormatter.format(
-                            isNegotiation ? product.negotiationPrice : product.salePrice,
-                          )}
-                        />
+                        <PriceRow label={displayedPriceLabel} value={displayedSalePrice} />
                         {discountAmount > 0 ? (
                           <>
                             <PriceRow
@@ -667,14 +708,14 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                           </>
                         ) : null}
                         <PriceRow
-                          negative
+                          negative={!isNegotiation || negotiationCommission !== null}
                           label="Comisión RAG"
-                          value={currencyFormatter.format(commissionAmount)}
+                          value={displayedCommission}
                         />
                         <div className="grid grid-cols-[4fr_3fr] items-center gap-x-8">
                           <dt className="text-sm font-semibold text-neutral-900">Tu Ganancia</dt>
                           <dd className="text-sm font-semibold text-neutral-900">
-                            {currencyFormatter.format(earning)}
+                            {displayedEarning}
                           </dd>
                         </div>
                       </dl>
@@ -705,26 +746,8 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                     </div>
                   ) : null}
 
-                  {isNegotiation ? (
-                    <div className="mt-6 flex gap-4">
-                      <button
-                        type="button"
-                        onClick={handleReject}
-                        disabled={respondNegotiation.isPending}
-                        className="flex-1 rounded-full bg-neutral-200 py-4 text-sm font-medium text-neutral-900 disabled:opacity-50"
-                      >
-                        Rechazar
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleApprove}
-                        disabled={respondNegotiation.isPending}
-                        className="bg-brand flex-1 rounded-full py-3 text-sm font-medium text-white disabled:opacity-50"
-                      >
-                        Aceptar
-                      </button>
-                    </div>
-                  ) : null}
+                  <NegotiationHistory product={product} kind={negotiation.kind} className="mt-6" />
+                  {negotiationActions ? <div className="mt-6">{negotiationActions}</div> : null}
 
                   {isSale ? (
                     <div className="mt-6 border-t border-neutral-200 pt-6">
@@ -762,6 +785,17 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
               />
             ) : null}
 
+            {counterOfferModalOpen && negotiation.canCounter ? (
+              <CounterOfferModal
+                clientId={product.clientId}
+                ragPrice={negotiation.price}
+                isPending={respondNegotiation.isPending}
+                hasError={respondNegotiation.isError}
+                onClose={closeCounterOffer}
+                onSubmit={handleCounterOffer}
+              />
+            ) : null}
+
             <ConfirmDialog
               open={confirmRemoveOpen}
               title="Eliminar descuento"
@@ -785,17 +819,113 @@ interface RowProps {
 }
 
 function resolvePriceLabel({
-  isNegotiation,
+  kind,
   isSale,
   discountAmount,
 }: {
-  isNegotiation: boolean;
+  kind: ReturnType<typeof resolveNegotiationState>['kind'];
   isSale: boolean;
   discountAmount: number;
 }): string {
-  if (isNegotiation) return 'Precio de Negociación';
+  if (kind === 'waiting') return 'Tu contrapropuesta';
+  if (kind === 'final') return 'Oferta final de RAG';
+  if (kind === 'initial') return 'Precio de Negociación';
   if (discountAmount > 0) return 'Precio Original';
   return isSale ? 'Precio de Venta' : 'Precio de Producto';
+}
+
+function NegotiationHistory({
+  product,
+  kind,
+  className,
+}: {
+  product: ProductDetail;
+  kind: ReturnType<typeof resolveNegotiationState>['kind'];
+  className: string;
+}) {
+  const firstPrice = product.firstNegotiablePrice;
+  const counterPrice = product.counterOfferPrice;
+  const finalPrice = product.finalOfferPrice;
+  const showFirst =
+    firstPrice !== null && (kind !== 'initial' || firstPrice !== product.negotiationPrice);
+  const showCounter = counterPrice !== null && kind !== 'waiting';
+  const showFinal = finalPrice !== null && finalPrice > 0 && kind === 'inactive';
+
+  if (
+    !showFirst &&
+    !showCounter &&
+    !showFinal &&
+    !product.valuationReason &&
+    !product.counterOfferReason &&
+    !product.rejectionReason
+  ) {
+    return null;
+  }
+
+  return (
+    <section className={className}>
+      <div className="space-y-3 rounded-xl bg-neutral-50 p-4">
+        <h3 className="text-sm font-semibold text-neutral-900">Historial de negociación</h3>
+        <dl className="space-y-3">
+          {showFirst ? (
+            <PriceRow label="Primera oferta de RAG" value={formatNegotiationPrice(firstPrice)} />
+          ) : null}
+          {showCounter ? (
+            <PriceRow label="Tu contrapropuesta" value={formatNegotiationPrice(counterPrice)} />
+          ) : null}
+          {showFinal ? (
+            <PriceRow label="Oferta final de RAG" value={formatNegotiationPrice(finalPrice)} />
+          ) : null}
+          {product.valuationReason ? (
+            <NegotiationReason
+              label="Motivo de RAG"
+              reason={product.valuationReason}
+              date={product.valuationDate}
+            />
+          ) : null}
+          {product.counterOfferReason ? (
+            <NegotiationReason
+              label="Motivo de tu contrapropuesta"
+              reason={product.counterOfferReason}
+              date={product.counterOfferDate}
+            />
+          ) : null}
+          {product.rejectionReason ? (
+            <NegotiationReason
+              label="Motivo de rechazo"
+              reason={product.rejectionReason}
+              date={product.rejectedDate}
+            />
+          ) : null}
+        </dl>
+      </div>
+    </section>
+  );
+}
+
+function NegotiationReason({
+  label,
+  reason,
+  date,
+}: {
+  label: string;
+  reason: string;
+  date: string | null;
+}) {
+  const timestamp = date ? Date.parse(date) : NaN;
+  return (
+    <div className="text-xs">
+      <dt className="font-medium text-neutral-700">
+        {label}
+        {Number.isFinite(timestamp) ? (
+          <time dateTime={date ?? undefined} className="ml-2 font-normal text-neutral-500">
+            {dateFormatter.format(timestamp)}
+          </time>
+        ) : null}
+      </dt>
+      <dd className="mt-1 break-words whitespace-pre-wrap text-neutral-600">{reason}</dd>
+    </div>
+  );
 }
 
 function InfoRow({ label, value }: RowProps) {

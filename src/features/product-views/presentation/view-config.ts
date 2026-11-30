@@ -17,6 +17,14 @@ export interface SummaryConfig {
   format: 'count' | 'currency';
   matches: (product: Product) => boolean;
   amount?: CurrencyAmount;
+  /**
+   * Over which products the `amount` is summed. 'matched' (default) sums only
+   * products this tile matches; 'all' sums across every product in the view.
+   * Ventas uses 'all' so a partially-paid apartado contributes its paid part to
+   * "Pagado" AND its pending part to "Por Pagar" (per-payout totals), instead of
+   * the whole product landing in a single status bucket.
+   */
+  scope?: 'matched' | 'all';
 }
 
 export interface CardSecondaryConfig {
@@ -158,6 +166,7 @@ export const VIEW_CONFIG: Record<ProductView, ViewConfig> = {
         format: 'currency',
         matches: statusIncludes(normalizeStatusText(statusLabel(20))),
         amount: 'pending',
+        scope: 'all',
       },
       {
         label: statusLabel(21),
@@ -165,6 +174,7 @@ export const VIEW_CONFIG: Record<ProductView, ViewConfig> = {
         format: 'currency',
         matches: statusIncludes(normalizeStatusText(statusLabel(21))),
         amount: 'paid',
+        scope: 'all',
       },
     ],
   },

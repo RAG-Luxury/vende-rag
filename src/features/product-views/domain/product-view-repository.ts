@@ -62,7 +62,7 @@ export interface ProductDetail {
   discountAmount: number;
   finalPrice: number;
   discountPercent: number;
-  negotiationPrice: number;
+  negotiationPrice: number | null;
   earning: number;
   commission: number;
   images: readonly string[];
@@ -72,11 +72,24 @@ export interface ProductDetail {
   isAuthenticated: boolean;
   estimatedActivationDate: string | null;
   receivedDate: string | null;
+  firstNegotiablePrice: number | null;
+  counterOfferPrice: number | null;
+  counterOfferReason: string;
+  counterOfferDate: string | null;
+  counterOfferEarnings: number | null;
+  finalOfferPrice: number | null;
+  valuationReason: string;
+  rejectionReason: string;
+  valuationDate: string | null;
+  rejectedDate: string | null;
+  requestApprovedAt: string | null;
+  wasRenegotiated: boolean;
 }
 
 export type NegotiationDecision =
-  | { action: 'aprobar'; approvePrice: number; comment: string }
-  | { action: 'rechazar'; comment: string };
+  | { action: 'aprobar'; comment: string }
+  | { action: 'rechazar'; comment: string }
+  | { action: 'contraproponer'; counterPrice: number; counterReason: string };
 
 export type DiscountType = 'fixed' | 'percentage';
 

@@ -42,12 +42,27 @@ export const productDetailResponseSchema = z.object({
     Estado: z.string().nullish(),
     initial_status: z.string().nullish(),
     state: z.coerce.number().nullish(),
+    status: z.coerce.number().nullish(),
+    client_status: z.string().nullish(),
     Fecha: z.string().nullish(),
     original_price: z.coerce.number(),
     precio: z.coerce.number(),
     porcentaje_descuento: z.coerce.number().nullish(),
     precio_descuento: z.coerce.number().nullish(),
     rag: z.coerce.number().nullish(),
+    negotiation_price: z.coerce.number().nullish(),
+    first_negotiable_price: z.coerce.number().nullish(),
+    counter_offer_price: z.coerce.number().nullish(),
+    counter_offer_reason: z.string().nullish(),
+    counter_offer_date: z.string().nullish(),
+    counter_offer_earnings: z.coerce.number().nullish(),
+    final_offer_price: z.coerce.number().nullish(),
+    comment_negotiation: z.string().nullish(),
+    comment_rejection: z.string().nullish(),
+    valuation_date: z.string().nullish(),
+    rejected_date: z.string().nullish(),
+    request_approved_at: z.string().nullish(),
+    was_renegotiated: z.boolean().nullish(),
     galeria: z.array(z.string()).nullish(),
     fotos: z.coerce.number().nullish(),
     video: z.coerce.number().nullish(),
@@ -59,7 +74,7 @@ export const productDetailResponseSchema = z.object({
 });
 
 export const negotiationResponseSchema = z.object({
-  success: z.boolean(),
+  success: z.literal(true),
 });
 
 export const applyDiscountResponseSchema = z.object({

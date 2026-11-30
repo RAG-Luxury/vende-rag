@@ -161,13 +161,18 @@ export function ProductsScreen({ view, clientId }: ProductsScreenProps) {
     const list = products ?? [];
     return config.summary.map((item) => {
       const matches = list.filter(item.matches);
+      // Totales por-payout: con scope 'all' el monto se suma sobre TODOS los
+      // productos, de modo que un apartado parcialmente pagado aporte su parte
+      // pagada a "Pagado" y su parte pendiente a "Por Pagar". El count sigue
+      // reflejando el bucket por status.
+      const amountScope = item.scope === 'all' ? list : matches;
       return {
         label: item.label,
         icon: item.icon,
         format: item.format,
         value:
           item.format === 'currency'
-            ? matches.reduce(
+            ? amountScope.reduce(
                 (total, product) => total + amountFor(product, item.amount ?? 'earning', paidById),
                 0,
               )

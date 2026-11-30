@@ -1,6 +1,9 @@
 import { calculateSellerPriceBreakdown } from '@/src/features/product-views/domain/price-breakdown';
 import { findProductStatusByCode } from '@/src/features/product-views/domain/product-status';
-import type { ProductViewRepository } from '@/src/features/product-views/domain/product-view-repository';
+import type {
+  NegotiationDecision,
+  ProductViewRepository,
+} from '@/src/features/product-views/domain/product-view-repository';
 import { httpRequest } from '@/src/shared/infrastructure/http/http-client';
 import { getProductImageUrl } from '@/src/shared/infrastructure/images/product-image';
 import { resolveReceiptUrl } from '@/src/shared/infrastructure/images/receipt-document';
@@ -19,6 +22,25 @@ import {
 function resolveImageUrl(path: string): string {
   if (path.startsWith('http')) return path.replace(/([^:])\/\/+/g, '$1/');
   return getProductImageUrl(path.replace(/^\/+/, ''));
+}
+
+function buildNegotiationBody(decision: NegotiationDecision) {
+  switch (decision.action) {
+    case 'aprobar':
+      return { action: decision.action, comment_approval: decision.comment };
+    case 'rechazar':
+      return { action: decision.action, comment_rejection: decision.comment };
+    case 'contraproponer':
+      return {
+        action: decision.action,
+        counter_price: decision.counterPrice,
+        counter_reason: decision.counterReason,
+      };
+    default: {
+      const unexpected: never = decision;
+      return unexpected;
+    }
+  }
 }
 
 export const productViewHttpRepository = {
@@ -80,6 +102,8 @@ export const productViewHttpRepository = {
     });
 
     const data = response.data;
+    const statusCode = data.state ?? data.status ?? 0;
+    const finalOfferPrice = data.final_offer_price ?? null;
     const salePrice = data.original_price || (data.rag ?? 0);
     const discountPercent = data.porcentaje_descuento ?? 0;
     const { discountAmount, finalPrice } = calculateSellerPriceBreakdown(salePrice, {
@@ -91,8 +115,13 @@ export const productViewHttpRepository = {
       clientId: data.client_id,
       uuid: data.uuid,
       name: data.name_product ?? data.modelo ?? '',
-      status: data.estatus || data.Estado || findProductStatusByCode(data.state ?? 0)?.label || '',
-      statusCode: data.state ?? 0,
+      status:
+        data.client_status ||
+        data.estatus ||
+        data.Estado ||
+        findProductStatusByCode(statusCode)?.label ||
+        '',
+      statusCode,
       initialStatus: data.initial_status ?? '',
       brand: data.marca ?? '',
       model: data.modelo ?? '',
@@ -106,7 +135,8 @@ export const productViewHttpRepository = {
       discountAmount,
       finalPrice,
       discountPercent,
-      negotiationPrice: data.rag || data.precio,
+      negotiationPrice:
+        data.negotiation_price === undefined ? (data.rag ?? null) : data.negotiation_price,
       earning: data.precio,
       commission: salePrice - data.precio,
       images: (data.galeria ?? []).map(resolveImageUrl),
@@ -116,6 +146,18 @@ export const productViewHttpRepository = {
       isAuthenticated: Boolean(data.autenticado),
       estimatedActivationDate: data.estimated_activation_date ?? null,
       receivedDate: data.preaprobado_date ?? null,
+      firstNegotiablePrice: data.first_negotiable_price ?? null,
+      counterOfferPrice: data.counter_offer_price ?? null,
+      counterOfferReason: data.counter_offer_reason ?? '',
+      counterOfferDate: data.counter_offer_date ?? null,
+      counterOfferEarnings: data.counter_offer_earnings ?? null,
+      finalOfferPrice,
+      valuationReason: data.comment_negotiation ?? '',
+      rejectionReason: data.comment_rejection ?? '',
+      valuationDate: data.valuation_date ?? null,
+      rejectedDate: data.rejected_date ?? null,
+      requestApprovedAt: data.request_approved_at ?? null,
+      wasRenegotiated: data.was_renegotiated ?? (finalOfferPrice ?? 0) > 0,
     };
   },
 
@@ -167,18 +209,9 @@ export const productViewHttpRepository = {
   },
 
   async respondNegotiation(productId, decision, signal) {
-    const body =
-      decision.action === 'aprobar'
-        ? {
-            action: decision.action,
-            approve_price: decision.approvePrice,
-            comment_approval: decision.comment,
-          }
-        : { action: decision.action, comment_rejection: decision.comment };
-
     await httpRequest(`/web/products/${productId}/negociacion`, {
       method: 'PATCH',
-      body,
+      body: buildNegotiationBody(decision),
       schema: negotiationResponseSchema,
       ...(signal ? { signal } : {}),
     });
