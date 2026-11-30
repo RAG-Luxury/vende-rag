@@ -14,9 +14,9 @@ export const productsResponseSchema = z.object({
       // estricto convertia eso en un error de pantalla completa.
       original_price: z.coerce.number(),
       precio: z.coerce.number(),
-      // Seller net SELLADO en la venta (valor contable). Se usa como base del
-      // "Por pagar" en Ventas, en vez del earning que se recalcula en lectura.
-      costo_seller: z.coerce.number().nullish(),
+      // "Por pagar" al seller ya calculado por el API (getSellerPendingPayout),
+      // el mismo número que "Pagos a Seller" del admin. El front NO lo recalcula.
+      total_seller_paid: z.coerce.number().nullish(),
       porcentaje_descuento: z.coerce.number().nullish(),
       precio_descuento: z.coerce.number().nullish(),
       Estado: z.string(),
@@ -50,7 +50,8 @@ export const productDetailResponseSchema = z.object({
     Fecha: z.string().nullish(),
     original_price: z.coerce.number(),
     precio: z.coerce.number(),
-    costo_seller: z.coerce.number().nullish(),
+    // "Por pagar" al seller ya calculado por el API (getSellerPendingPayout).
+    total_seller_paid: z.coerce.number().nullish(),
     porcentaje_descuento: z.coerce.number().nullish(),
     precio_descuento: z.coerce.number().nullish(),
     rag: z.coerce.number().nullish(),

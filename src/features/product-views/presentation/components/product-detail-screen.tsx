@@ -110,12 +110,10 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
     ? formatNegotiationPrice(negotiation.price)
     : currencyFormatter.format(product?.salePrice ?? 0);
   const itemizedPaid = (payments ?? []).reduce((total, payment) => total + payment.amount, 0);
-  // "Pagado" sale de los payouts reales; lo adeudado (pendiente y su desglose
-  // 30/70) se basa en el costo_seller SELLADO, no en el earning recalculado en
-  // lectura. Fallback a earning si el API no manda costo_seller.
-  const owedBase = product?.costoSeller && product.costoSeller > 0 ? product.costoSeller : earning;
   const { isPaid, paid } = resolvePayment(product?.status ?? '', earning, itemizedPaid);
-  const { pending } = resolvePayment(product?.status ?? '', owedBase, itemizedPaid);
+  // "Por pagar" viene calculado por el API (getSellerPendingPayout), igual que
+  // la lista y "Pagos a Seller"; no se recalcula en el front.
+  const pending = product?.pendingPayout ?? 0;
   const inPublicationProgress = isPublicationProgress(product?.statusCode ?? 0);
   // En ventas la pill refleja el estado de venta (Apartado/Venta) que calcula el
   // API en initial_status, igual que el app. El `status` crudo puede traer
@@ -456,13 +454,13 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                         <div className="grid grid-cols-[4fr_3fr] items-center gap-x-8">
                           <dt className="text-sm text-neutral-500">Anticipo (30%)</dt>
                           <dd className="text-sm text-neutral-400">
-                            {currencyFormatter.format(owedBase * 0.3)}
+                            {currencyFormatter.format(earning * 0.3)}
                           </dd>
                         </div>
                         <div className="grid grid-cols-[4fr_3fr] items-center gap-x-8">
                           <dt className="text-sm text-neutral-500">Liquidación (70%)</dt>
                           <dd className="text-sm text-neutral-400">
-                            {currencyFormatter.format(owedBase * 0.7)}
+                            {currencyFormatter.format(earning * 0.7)}
                           </dd>
                         </div>
                       </>
@@ -732,13 +730,13 @@ export function ProductDetailScreen({ productId, view }: ProductDetailScreenProp
                       <div className="mt-4 grid grid-cols-[2fr_1fr] items-center gap-x-8 text-sm">
                         <span className="text-neutral-500">Anticipo (30%)</span>
                         <span className="text-right text-neutral-400">
-                          {currencyFormatter.format(owedBase * 0.3)}
+                          {currencyFormatter.format(earning * 0.3)}
                         </span>
                       </div>
                       <div className="mt-2 grid grid-cols-[2fr_1fr] items-center gap-x-8 text-sm">
                         <span className="text-neutral-500">Liquidación (70%)</span>
                         <span className="text-right text-neutral-400">
-                          {currencyFormatter.format(owedBase * 0.7)}
+                          {currencyFormatter.format(earning * 0.7)}
                         </span>
                       </div>
                     </>

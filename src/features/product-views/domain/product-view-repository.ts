@@ -9,8 +9,12 @@ export interface Product {
   discountAmount: number;
   finalPrice: number;
   earning: number;
-  /** Seller net sellado (costo_seller). Base contable del "Por pagar" en Ventas. */
-  costoSeller: number;
+  /**
+   * "Por pagar" al seller, calculado server-side con la misma función que el
+   * admin (getSellerPendingPayout → total_seller_paid). Es el número exacto que
+   * muestra "Pagos a Seller"; el front NO lo recalcula.
+   */
+  pendingPayout: number;
   status: string;
   statusCode: number;
   initialStatus: string;
@@ -66,8 +70,8 @@ export interface ProductDetail {
   discountPercent: number;
   negotiationPrice: number | null;
   earning: number;
-  /** Seller net sellado (costo_seller). Base contable del adeudo en Ventas. */
-  costoSeller: number;
+  /** "Por pagar" al seller, calculado por el API (getSellerPendingPayout). */
+  pendingPayout: number;
   commission: number;
   images: readonly string[];
   hasPhotos: boolean;

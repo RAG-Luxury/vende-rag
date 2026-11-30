@@ -53,15 +53,14 @@ function amountFor(
   amount: CurrencyAmount,
   paidById: ReadonlyMap<number, number>,
 ): number {
-  if (amount === 'paid' || amount === 'pending') {
+  if (amount === 'pending') {
+    // "Por pagar" ya viene calculado por el API con la misma función del admin
+    // (getSellerPendingPayout). No se recalcula aquí para que web == "Pagos a Seller".
+    return product.pendingPayout;
+  }
+  if (amount === 'paid') {
     const itemizedPaid = paidById.get(product.id) ?? 0;
-    // "Pagado" sale de los payouts reales (itemizedPaid). "Por pagar" se basa en
-    // el costo_seller SELLADO (lo que usa el admin), no en el earning que se
-    // recalcula en lectura; fallback a earning si el API no lo manda.
-    const base =
-      amount === 'pending' && product.costoSeller > 0 ? product.costoSeller : product.earning;
-    const resolved = resolvePayment(product.status, base, itemizedPaid);
-    return amount === 'paid' ? resolved.paid : resolved.pending;
+    return resolvePayment(product.status, product.earning, itemizedPaid).paid;
   }
   if (amount === 'salePrice') return product.finalPrice;
   return product.earning;
@@ -73,9 +72,7 @@ function ventasSecondary(product: Product, paidById: ReadonlyMap<number, number>
   if (paidResolved.isPaid) {
     return { label: 'Pagado', value: paidResolved.paid };
   }
-  const base = product.costoSeller > 0 ? product.costoSeller : product.earning;
-  const pending = resolvePayment(product.status, base, itemizedPaid).pending;
-  return { label: 'Por pagar', value: pending };
+  return { label: 'Por pagar', value: product.pendingPayout };
 }
 
 interface ProductsScreenProps {
