@@ -18,6 +18,8 @@ const currencyFormatter = new Intl.NumberFormat('es-MX', {
 });
 
 const PRICE_DEBOUNCE_MS = 400;
+// Espejo de la regla del API (domain/discount/minimumDiscount), que es quien manda.
+const MINIMUM_DISCOUNT_PERCENT = 5;
 const SUCCESS_MESSAGE = 'Descuento aplicado correctamente';
 const GENERIC_ERROR_MESSAGE = 'No se pudo aplicar el descuento. Intenta de nuevo.';
 
@@ -77,9 +79,16 @@ export function ApplyDiscountModal({
 
   const isPercentage = discountType === 'percentage';
   const numericValue = Number(rawValue);
-  const hasValidValue = rawValue.trim() !== '' && Number.isFinite(numericValue) && numericValue > 0;
+  const hasValue = rawValue.trim() !== '' && Number.isFinite(numericValue) && numericValue > 0;
+  const minimumAmount = Math.ceil((currentPrice * MINIMUM_DISCOUNT_PERCENT) / 100);
+  const isBelowMinimum =
+    hasValue &&
+    (isPercentage
+      ? numericValue < MINIMUM_DISCOUNT_PERCENT
+      : Math.round(numericValue) < minimumAmount);
+  const hasValidValue = hasValue && !isBelowMinimum;
 
-  const appliedValue = hasValidValue ? numericValue : null;
+  const appliedValue = hasValue ? numericValue : null;
   const { finalPrice } = calculateSellerPriceBreakdown(currentPrice, {
     fixedDiscount: isPercentage ? null : appliedValue,
     percentageDiscount: isPercentage ? appliedValue : null,
@@ -202,6 +211,10 @@ export function ApplyDiscountModal({
             className="w-full bg-transparent text-lg text-neutral-900 placeholder:text-neutral-400 focus:outline-none"
           />
         </div>
+        <span className={`mt-1 block text-xs ${isBelowMinimum ? 'text-red-600' : 'text-neutral-400'}`}>
+          El descuento mínimo es del {MINIMUM_DISCOUNT_PERCENT}%
+          {isPercentage ? '' : ` (${currencyFormatter.format(minimumAmount)})`}
+        </span>
       </label>
 
       <div className="mt-5 space-y-2 rounded-xl bg-neutral-50 p-4">
