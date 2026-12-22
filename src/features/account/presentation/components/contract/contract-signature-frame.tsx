@@ -192,7 +192,7 @@ export function ContractSignatureFrame({ clientId, onClose }: ContractSignatureF
   }, [archiveCompletedSignature, onClose, showToast]);
 
   return (
-    <div className="fixed inset-0 z-50 flex flex-col bg-white">
+    <div className="fixed inset-0 z-[200] flex flex-col bg-white">
       <header className="flex h-14 shrink-0 items-center justify-between border-b border-neutral-200 px-4">
         <h2 className="text-base font-medium text-neutral-800">Firma de contrato</h2>
         <button
